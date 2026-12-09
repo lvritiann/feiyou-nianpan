@@ -9,6 +9,10 @@
     site: DATA.sites[0].short,
     startDate: "2026-11-26",
     endDate: "",
+    stockTime: "2026-12-10T00:00",  // 库存导出/盘点时点（用户可改）
+    stockTimeTouched: false,        // 用户是否改过时点（改过才覆盖旧口径起止日）
+    stockMode: false,               // true=系统实时库存快照口径
+    stockInfo: null,                // {count,sumQty,sumSold,file}
     files: { open: [], flow: [], pur: [] },
     parsed: { opening: {}, flowRows: [], purRows: [], flowMaxDate: "" },
     rows: [],          // 计算结果
@@ -106,30 +110,57 @@
     try {
       status("正在解析数据…");
       var sites = DATA.sites;
+      var st = $("stockTime").value || S.stockTime || "";
+      S.stockTime = st;
+      if (st && S.stockTimeTouched) {
+        var d = st.slice(0, 10);
+        S.startDate = d; S.endDate = d;
+        $("startDate").value = d; $("endDate").value = d;
+      }
 
-      // 1) 期初：上传表 > 金山在线同步数据 > 空
-      var opening = {};
-      var openSrc = "未录入";
+      // 1) 账面库存：优先「系统实时库存导出表」；无则回退旧口径（期初+购进−销售）
+      var opening = {}, master = {}, openSrc = "未录入";
+      var stockMode = false, stockInfo = null, siteHint = "";
       if (S.files.open.length) {
+        var fileName = S.files.open[0].name;
+        var autoSite = C.detectSiteFromFileName(fileName, sites);
+        if (autoSite && autoSite !== S.site) {
+          S.site = autoSite; $("site").value = autoSite; updateSiteInfo();
+        } else if (!autoSite) {
+          siteHint = "；文件名未含完整站名，已按当前下拉「" + S.site + "」解析，请确认";
+        }
         var wb = await readWorkbook(S.files.open[0]);
-        var sheet = wb.SheetNames.find(function (n) { return n.indexOf(S.site) >= 0; });
-        if (!sheet) sheet = wb.SheetNames.find(function (n) { return n !== "总表" && n !== "填表说明"; });
-        if (sheet) {
-          opening = C.parseOpeningSheet(wb.Sheets[sheet], XLSX, S.site);
-          openSrc = "上传表 " + S.files.open[0].name;
+        var best = null, bestN = 0;
+        wb.SheetNames.forEach(function (n) {
+          var parsed = C.parseSystemStockSheet(wb.Sheets[n], XLSX);
+          if (parsed && parsed.count > bestN) { best = parsed; bestN = parsed.count; }
+        });
+        if (best) {
+          opening = best.stock;
+          master = best.skus;
+          stockMode = true;
+          stockInfo = { count: best.count, sumQty: best.sumQty, sumSold: best.sumSold, file: fileName, time: st };
+          openSrc = "系统实时库存 " + fileName + "（" + best.count + " SKU）";
+        } else {
+          var sheet = wb.SheetNames.find(function (n) { return n.indexOf(S.site) >= 0; });
+          if (!sheet) sheet = wb.SheetNames.find(function (n) { return n !== "总表" && n !== "填表说明"; });
+          if (sheet) {
+            opening = C.parseOpeningSheet(wb.Sheets[sheet], XLSX, S.site);
+            openSrc = "上传期初表 " + fileName;
+          }
         }
       } else if (S.onlineOpening) {
         opening = Object.assign({}, S.onlineOpening[S.site] || {});
         openSrc = "金山在线表" + (S.onlineMeta && S.onlineMeta.generatedAt ? "（" + S.onlineMeta.generatedAt + "）" : "");
       }
-      S.openSrc = openSrc;
+      S.stockMode = stockMode; S.stockInfo = stockInfo; S.openSrc = openSrc;
       // 用户手工覆盖优先（键：站点|条码）
       Object.keys(S.openingEdit).forEach(function (k) {
         var p = k.indexOf("|");
         if (p > 0 && k.slice(0, p) === S.site) opening[k.slice(p + 1)] = S.openingEdit[k];
       });
 
-      // 2) 流水
+      // 2) 流水（系统库存口径下仅做核对，不参与扣减）
       var flowSheets = [];
       for (var i = 0; i < S.files.flow.length; i++) {
         var wbf = await readWorkbook(S.files.flow[i]);
@@ -137,24 +168,25 @@
       }
       var flowRows = C.parseFlowSheets(flowSheets, XLSX, sites);
       var flowMax = C.maxDate(flowRows);
-      var endDate = S.endDate || flowMax;
-      // RC-3 去重 + 财务月区间 + 当前站
       var salesAll = C.dedupRC3(flowRows);
-      var sales = C.filterRange(salesAll, S.startDate, endDate).filter(function (x) { return x.site === S.site; });
+      var endDate = S.endDate || (stockMode && st ? st.slice(0, 10) : flowMax);
+      var sales = stockMode ? [] : C.filterRange(salesAll, S.startDate, endDate).filter(function (x) { return x.site === S.site; });
 
-      // 3) 购进
+      // 3) 购进（系统库存已含历史购进，默认不参与计算）
       var purSheets = [];
       for (var j = 0; j < S.files.pur.length; j++) {
         var wbp = await readWorkbook(S.files.pur[j]);
         wbp.SheetNames.forEach(function (n) { purSheets.push(wbp.Sheets[n]); });
       }
       var purRows = C.parsePurchaseSheets(purSheets, XLSX, sites);
-      var purchase = C.filterRange(purRows, S.startDate, endDate).filter(function (x) { return !x.site || x.site === S.site; });
+      var purchase = stockMode ? [] : C.filterRange(purRows, S.startDate, endDate).filter(function (x) { return !x.site || x.site === S.site; });
 
-      // 4) 主数据（当前站）
-      var skuArr = DATA.sku[S.site] || [];
-      var master = {};
-      skuArr.forEach(function (x) { master[x[0]] = { cat: x[1], name: x[2], spec: x[3], cost: x[4] }; });
+      // 4) 主数据：系统库存表自带全量 SKU；否则用内置 30 站主数据
+      if (!stockMode) {
+        var skuArr = DATA.sku[S.site] || [];
+        master = {};
+        skuArr.forEach(function (x) { master[x[0]] = { cat: x[1], name: x[2], spec: x[3], cost: x[4] }; });
+      }
 
       // 保存解析态
       S.parsed = { opening: opening, flowRows: flowRows, purRows: purRows, flowMaxDate: flowMax };
@@ -162,15 +194,21 @@
       $("endDate").value = endDate;
 
       // 5) 计算
-      // 实盘按站点隔离（键：站点|条码），避免切换站点时串数
       var actualForSite = {};
       Object.keys(S.actual).forEach(function (k) {
         var p = k.indexOf("|");
         if (p > 0 && k.slice(0, p) === S.site) actualForSite[k.slice(p + 1)] = S.actual[k];
       });
       S.rows = C.computeStock(master, opening, purchase, sales, actualForSite);
-      // 盘点作业表：实盘栏默认带出理论库存数（账面应盘数）→ 默认「无误差」
-      // 现场核对发现不符时，手工勾选该行标红并改成实际数量
+      if (stockMode) {
+        // 系统快照口径：账面库存 = 系统实际库存量；系统累计售出仅展示，不再扣减
+        S.rows.forEach(function (r) {
+          var m = master[r.barcode] || {};
+          r.sales = C.num(m.sold);
+          r.theory = r.opening;
+        });
+      }
+      // 盘点作业表：实盘栏默认带出账面数 → 默认「无误差」；现场不符勾选标红并改数
       S.rows.forEach(function (r) {
         if (r.actual == null) {
           r.actual = r.theory;
@@ -184,7 +222,11 @@
       renderSummary();
       renderTable();
       var errN = S.rows.filter(function (r) { return !!S.errFlag[r.barcode] || r.diff !== 0; }).length;
-      status("计算完成：SKU " + S.sum.sku + " · 期初来源 " + S.openSrc + " · 出表日 " + endDate + " · 流水原始 " + flowRows.length + " 行（去重后 " + salesAll.length + " 行）" + (errN ? " · 有误差 " + errN + " 项" : " · 默认无误差"), "ok");
+      if (stockMode) {
+        status("盘点表已生成：" + S.site + " · 时点 " + (st || "未填") + " · 系统库存 " + stockInfo.count + " SKU / 合计 " + stockInfo.sumQty + " · 账面库存即系统实际库存量（售出/购进已含，不重复扣减）" + siteHint + (errN ? " · 有误差 " + errN + " 项" : " · 默认无误差"), "ok");
+      } else {
+        status("盘点表已生成：SKU " + S.sum.sku + " · 期初来源 " + S.openSrc + " · 出表日 " + endDate + " · 流水原始 " + flowRows.length + " 行（去重后 " + salesAll.length + " 行）" + (errN ? " · 有误差 " + errN + " 项" : " · 默认无误差"), "ok");
+      }
     } catch (err) {
       console.error(err);
       status("计算失败：" + err.message, "err");
@@ -193,12 +235,20 @@
 
   function renderSummary() {
     var s = S.sum;
-    var items = [
+    var items = S.stockMode ? [
+      ["SKU 品项数", s.sku, ""],
+      ["系统库存合计", s.opening, ""],
+      ["系统售出(核对)", s.sales, ""],
+      ["账面库存合计", s.theory, "hl"],
+      ["实盘合计", s.actual, ""],
+      ["数量差异合计", s.diff, "df"],
+      ["差异金额合计(元)", s.diffAmt.toFixed(2), "df"]
+    ] : [
       ["SKU 品项数", s.sku, ""],
       ["期初库存合计", s.opening, ""],
       ["购进合计", s.purchase, ""],
       ["销售合计", s.sales, ""],
-      ["理论库存合计", s.theory, "hl"],
+      ["账面库存合计", s.theory, "hl"],
       ["实盘合计", s.actual, ""],
       ["数量差异合计", s.diff, "df"],
       ["差异金额合计(元)", s.diffAmt.toFixed(2), "df"]
@@ -206,7 +256,7 @@
     $("sumBox").innerHTML = items.map(function (x) {
       return '<div class="sum ' + x[2] + '"><div class="k">' + x[0] + '</div><div class="v">' + x[1] + '</div></div>';
     }).join("");
-    $("cntBadge").textContent = S.sum.sku + " 个 SKU · 期初/实盘已录 " + s.actualFilled;
+    $("cntBadge").textContent = S.sum.sku + " 个 SKU · 账面/实盘已录 " + s.actualFilled;
   }
 
   function renderTable() {
@@ -214,9 +264,11 @@
     if (!S.rows.length) { wrap.innerHTML = '<div class="empty">无数据</div>'; $("nav").innerHTML = ""; return; }
     var total = S.rows.length, pages = Math.ceil(total / S.pageSize);
     var start = S.page * S.pageSize, slice = S.rows.slice(start, start + S.pageSize);
+    var heads = S.stockMode
+      ? ['误差','序号','分类','品名','条码','规格','成本','系统库存','售出(核对)','购进','账面库存','实盘','差异','差异金额','备注']
+      : ['误差','序号','分类','品名','条码','规格','成本','期初','购进','销售','账面库存','实盘','差异','差异金额','备注'];
     var html = '<table><thead><tr>' +
-      ['误差','序号','分类','品名','条码','规格','成本','期初','购进','销售','理论库存','实盘','差异','差异金额','备注']
-        .map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr></thead><tbody>';
+      heads.map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr></thead><tbody>';
     slice.forEach(function (r, i) {
       var idx = start + i + 1;
       var dcls = r.diff == null ? '' : (r.diff < 0 ? 'neg' : (r.diff > 0 ? 'pos' : ''));
@@ -311,14 +363,14 @@
     };
   }
   function buildPrint() {
-    if (!S.rows.length) { status("请先计算理论库存", "err"); return false; }
+    if (!S.rows.length) { status("请先生成盘点表", "err"); return false; }
     $("printArea").innerHTML = window.PDTemplate.buildPrintHTML(tplCtx());
     return true;
   }
 
   // ---------- 导出 Excel（v5 模板样式）----------
   function exportExcel() {
-    if (!S.rows.length) { status("请先计算理论库存", "err"); return; }
+    if (!S.rows.length) { status("请先生成盘点表", "err"); return; }
     try {
       var wb = window.PDTemplate.buildWorkbook(tplCtx(), XLSX);
       XLSX.writeFile(wb, "非油年度盘点表_" + S.site + "_" + S.endDate + ".xlsx");
@@ -333,6 +385,7 @@
     S.files = { open: [], flow: [], pur: [] };
     S.parsed = { opening: {}, flowRows: [], purRows: [], flowMaxDate: "" };
     S.rows = []; S.sum = null; S.actual = {}; S.openingEdit = {}; S.errFlag = {}; S.endDate = ""; S.page = 0;
+    S.stockMode = false; S.stockInfo = null; S.openSrc = "未录入";
     renderFileList("open"); renderFileList("flow"); renderFileList("pur");
     $("endDate").value = ""; $("sumBox").innerHTML = "";
     $("cntBadge").textContent = "尚未计算";
@@ -370,6 +423,9 @@
   $("site").addEventListener("change", function () {
     S.site = this.value; S.page = 0; updateSiteInfo();
     if (S.rows.length) calc();   // 已有数据时按新站重算
+  });
+  $("stockTime").addEventListener("change", function () {
+    S.stockTime = this.value; S.stockTimeTouched = true; if (S.rows.length) calc();
   });
   $("startDate").addEventListener("change", function () { S.startDate = this.value; if (S.rows.length) calc(); });
   $("endDate").addEventListener("change", function () { S.endDate = this.value; if (S.rows.length) calc(); });

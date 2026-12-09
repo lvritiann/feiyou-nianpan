@@ -70,7 +70,7 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);font-size:
 .row{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-end}
 .fld{display:flex;flex-direction:column;gap:6px}
 .fld label{font-size:11px;color:var(--muted);letter-spacing:.1em;font-weight:600}
-select,input[type=date],input[type=number]{border:1px solid var(--line);border-radius:2px;padding:9px 11px;font-size:13px;font-family:var(--sans);background:#FFF;color:var(--ink);min-height:40px}
+select,input[type=date],input[type=datetime-local],input[type=number]{border:1px solid var(--line);border-radius:2px;padding:9px 11px;font-size:13px;font-family:var(--sans);background:#FFF;color:var(--ink);min-height:40px}
 select:focus,input:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 2px var(--blue-pale)}
 select{min-width:170px}
 .tip{font-size:12px;color:var(--muted);line-height:1.7;align-self:flex-end}
@@ -90,6 +90,7 @@ select{min-width:170px}
 .online-badge{font-size:10.5px;color:#1B6B4A;background:#E8F5EE;border:1px solid #A8D5BC;border-radius:5px;padding:5px 7px;margin-top:8px;line-height:1.5;word-break:break-all}
 .online-link{margin-left:auto;font-size:12px;font-weight:600;color:#fff;background:#A8843C;padding:7px 13px;border-radius:6px;text-decoration:none;white-space:nowrap;transition:background .2s}
 .online-link:hover{background:#8C6D2E}
+.legacy-only{display:none!important}
 
 /* 按钮 */
 .actions{display:flex;gap:10px;flex-wrap:wrap}
@@ -197,8 +198,8 @@ tbody tr.row-err td{color:#8E2019}
       <h1>非油商品年度盘点系统</h1>
     </div>
     <div class="masthead-meta">
-      <span>理论库存 <b>＝ 期初 ＋ 购进 − 销售</b></span>
-      <span>财务月 <b>26日—25日</b></span>
+      <span>账面库存 <b>＝ 系统实时库存快照</b></span>
+      <span>按需导出 <b>当时即为盘点时点</b></span>
       <span><b>30</b> 座站独立出表</span>
     </div>
   </div>
@@ -220,7 +221,7 @@ tbody tr.row-err td{color:#8E2019}
     <div class="panel-head">
       <span class="idx">01</span>
       <h2>盘点参数</h2>
-      <span class="hint">按财务月切分流水区间</span>
+      <span class="hint">选站点 → 选库存时间点 → 导库存表 → 生成盘点表</span>
     </div>
     <div class="row">
       <div class="fld">
@@ -228,13 +229,14 @@ tbody tr.row-err td{color:#8E2019}
         <select id="site"></select>
       </div>
       <div class="fld">
-        <label>期初盘点日（财务月切入点）</label>
-        <input type="date" id="startDate" value="2026-11-26">
+        <label>库存时间点（导出即锁定）</label>
+        <input type="datetime-local" id="stockTime" value="2026-12-10T00:00">
       </div>
       <div class="fld">
-        <label>出表日（留空＝流水最大日期）</label>
+        <label>出表日（留空＝库存时点当天）</label>
         <input type="date" id="endDate">
       </div>
+      <input type="hidden" id="startDate" value="2026-11-26">
       <div class="tip" id="siteInfo"></div>
     </div>
   </section>
@@ -243,29 +245,31 @@ tbody tr.row-err td{color:#8E2019}
   <section class="panel">
     <div class="panel-head">
       <span class="idx">02</span>
-      <h2>导入数据</h2>
-      <span class="hint">拖拽或点击选择 · 可多选 · 仅在本机浏览器解析</span>
-      <a class="online-link" href="https://www.kdocs.cn/l/ce9lwqxTMvAt" target="_blank" rel="noopener">📝 在线填写期初库存（各站入口）</a>
+      <h2>导入系统库存表</h2>
+      <span class="hint">只需系统库存导出表 · 销售流水/购进表已不需要 · 仅在本机浏览器解析</span>
+      <a class="online-link legacy-only" href="https://www.kdocs.cn/l/ce9lwqxTMvAt" target="_blank" rel="noopener">旧口径备用 · 在线期初表</a>
     </div>
     <div class="drops">
       <div class="drop" id="dropOpen">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 9h18M9 9v12"/></svg></div>
-        <div class="t">期初库存表</div>
-        <div class="s">金山在线表自动同步<br>或手动上传 Excel</div>
-        <div class="online-badge" id="openBadge" style="display:none"></div>
+        <div class="t">系统库存导出表（必填）</div>
+        <div class="s">站端系统「库存统计记录」实时导出<br>按「实际库存量」直接作为账面库存</div>
+        <div class="online-badge legacy-only" id="openBadge" style="display:none"></div>
         <div class="filelist" id="fOpen"></div>
       </div>
-      <div class="drop" id="dropFlow">
-        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M5 3h14v18l-3-2-4 2-4-2-3 2z"/><path d="M8 8h8M8 12h8"/></svg></div>
-        <div class="t">销售流水</div>
-        <div class="s">非油销售流水支付明细*.xlsx<br>（可多个文件）</div>
-        <div class="filelist" id="fFlow"></div>
-      </div>
-      <div class="drop" id="dropPur">
-        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></svg></div>
-        <div class="t">购进表</div>
-        <div class="s">服务集团 + 其他单位购进<br>（可多个文件）</div>
-        <div class="filelist" id="fPur"></div>
+      <div class="legacy-only">
+        <div class="drop" id="dropFlow">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M5 3h14v18l-3-2-4 2-4-2-3 2z"/><path d="M8 8h8M8 12h8"/></svg></div>
+          <div class="t">销售流水（旧口径备用）</div>
+          <div class="s">新口径不需要；仅旧口径参与扣减</div>
+          <div class="filelist" id="fFlow"></div>
+        </div>
+        <div class="drop" id="dropPur">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></svg></div>
+          <div class="t">购进表（旧口径备用）</div>
+          <div class="s">系统库存已含历史购进，新口径不需要</div>
+          <div class="filelist" id="fPur"></div>
+        </div>
       </div>
     </div>
     <input type="file" id="inOpen" accept=".xlsx,.xls" style="display:none">
@@ -278,10 +282,10 @@ tbody tr.row-err td{color:#8E2019}
     <div class="panel-head">
       <span class="idx">03</span>
       <h2>计算与出表</h2>
-      <span class="hint">实盘栏默认带出账面数 · 核对不符勾选「误差」并改数量 · 打印自动标红</span>
+      <span class="hint">实盘栏默认带出系统账面数 · 核对不符勾选「误差」并改数量 · 打印自动标红</span>
     </div>
     <div class="actions">
-      <button class="btn primary" id="btnCalc">计算理论库存</button>
+      <button class="btn primary" id="btnCalc">生成盘点表</button>
       <button class="btn ghost" id="btnPrint">打印盘点表</button>
       <button class="btn ghost sm" id="btnExport">导出 Excel</button>
       <button class="btn ghost sm" id="btnReset">重置</button>
@@ -294,16 +298,16 @@ tbody tr.row-err td{color:#8E2019}
     <div class="panel-head">
       <span class="idx">04</span>
       <h2>SKU 明细 <span class="badge" id="cntBadge">尚未计算</span></h2>
-      <span class="hint">差异＝实盘 − 理论库存 · 差异金额＝差异 × 成本单价</span>
+      <span class="hint">差异＝实盘 − 账面库存（系统实际库存量） · 差异金额＝差异 × 进价</span>
     </div>
-    <div class="tblwrap" id="tblwrap"><div class="empty">上传数据并点击「计算理论库存」后显示</div></div>
+    <div class="tblwrap" id="tblwrap"><div class="empty">上传系统库存表并点击「生成盘点表」后显示</div></div>
     <div class="nav" id="nav"></div>
   </section>
 </div>
 
 <footer class="foot no-print">
   <span>高速延长石油有限责任公司 · 非油商品年度盘点系统</span>
-  <span>数据仅在本地浏览器计算，不上传服务器 · <b>理论库存 = 期初 + 购进 − 销售</b></span>
+  <span>数据仅在本地浏览器计算，不上传服务器 · <b>账面库存 = 系统实时库存快照（售出/购进已含）</b></span>
 </footer>
 
 <!-- 打印专用区 -->

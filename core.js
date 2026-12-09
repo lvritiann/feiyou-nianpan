@@ -1,11 +1,11 @@
 /* =========================================================================
  * 非油盘点在线网页 · 核心计算逻辑（纯函数，无 DOM 依赖）
- * 口径（用户钦定）：
- *   理论库存 = 期初 + 购进 − 销售
- *   期初：站点录入（11/26 盘点日 = 财务月切入点）
- *   销售：非油流水，区间 [期初日, 出表日]，出表日 = 流水最大日期
- *   购进：服务集团 + 其他单位购进表，同区间
- *   RC-3 去重：键=(油站, 子订单编号, 商品条码)，取首行数量（实付不重复）
+ * 口径（2026-12-09 用户钦定升级）：
+ *   主口径：账面库存 = 系统实时库存导出表的「实际库存量」（盘点时点快照）
+ *            = 导出即锁定，销售/购进已含在快照内，不再重复扣减
+ *   旧口径（无系统库存表时兜底）：理论库存 = 期初 + 购进 − 销售
+ *   系统库存表按文件名识别站点；只有「西站/东站」等模糊名交人工确认
+ *   旧口径下 RC-3 去重：键=(油站, 子订单编号, 商品条码)，取首行数量
  * ========================================================================= */
 (function (root, factory) {
   var api = factory();
@@ -235,6 +235,61 @@
     return out;
   }
 
+  // ---------- 系统实时库存导出表解析 ----------
+  // 特征列：条码 / 实际库存量 / 售出总量 / 进价 / 商品名称 / 类别 / 规格
+  // 口径：系统导出的「实际库存量」即盘点时点账面库存，不再扣销售/购进
+  function parseSystemStockSheet(ws, XLSX) {
+    var rows = sheetToRows(ws, XLSX);
+    var hr = findHeaderRow(rows, ["条码", "实际库存量", "售出总量", "入库总量"]);
+    if (hr.row < 0 || hr.hit < 3) return null;
+    var head = rows[hr.row].map(normKey);
+    var cBar = colIndex(head, ["条码", "商品条码"]);
+    var cQty = colIndex(head, ["实际库存量", "当前可售量", "库存数量"]);
+    var cSold = colIndex(head, ["售出总量", "销售数量"]);
+    var cName = colIndex(head, ["商品名称", "名称"]);
+    var cCat = colIndex(head, ["类别", "商品类别", "商品中类"]);
+    var cSpec = colIndex(head, ["规格", "商品规格"]);
+    var cCost = colIndex(head, ["进价", "成本单价"]);
+    var cUnit = colIndex(head, ["主单位", "单位"]);
+    if (cBar < 0 || cQty < 0) return null;
+
+    var skus = {}, stock = {}, n = 0, sumQty = 0, sumSold = 0;
+    for (var r = hr.row + 1; r < rows.length; r++) {
+      var row = rows[r];
+      var bar = barcode(cellAt(row, cBar));
+      var name = normKey(cellAt(row, cName));
+      if (!bar || bar.length > 20) continue;
+      if (name === "合计" || name === "总计" || name.indexOf("合计") >= 0) continue;
+      var qty = num(cellAt(row, cQty));
+      var sold = cSold >= 0 ? num(cellAt(row, cSold)) : 0;
+      skus[bar] = {
+        cat: cCat >= 0 ? normKey(cellAt(row, cCat)) : "",
+        name: name,
+        spec: cSpec >= 0 ? normKey(cellAt(row, cSpec)) : "",
+        cost: cCost >= 0 ? num(cellAt(row, cCost)) : 0,
+        unit: cUnit >= 0 ? normKey(cellAt(row, cUnit)) : "",
+        stock: qty,
+        sold: sold
+      };
+      stock[bar] = qty;
+      sumQty += qty; sumSold += sold; n++;
+    }
+    if (!n) return null;
+    return { skus: skus, stock: stock, count: n, sumQty: round(sumQty, 0), sumSold: round(sumSold, 0) };
+  }
+
+  // 从文件名识别站点：完整站名/简称命中才自动切换；只有「西站/东站」视为模糊，交人工确认
+  function detectSiteFromFileName(fileName, sites) {
+    var s = normKey(fileName).replace(/\.(xlsx|xls)$/i, "");
+    if (!s) return "";
+    for (var i = 0; i < sites.length; i++) {
+      if (s.indexOf(sites[i].short) >= 0) return sites[i].short;
+      if (s.indexOf(sites[i].full) >= 0) return sites[i].short;
+    }
+    var byShort = siteShort(s, sites);
+    return byShort || "";
+  }
+
   // ---------- 库存计算 ----------
   // opening/skuMaster: {barcode: qty}; sales/purchase: [{barcode, qty}]
   function computeStock(skuMaster, opening, purchase, sales, actual) {
@@ -310,6 +365,8 @@
     siteShort: siteShort, sheetToRows: sheetToRows, findHeaderRow: findHeaderRow,
     parseFlowSheets: parseFlowSheets, dedupRC3: dedupRC3, filterRange: filterRange,
     maxDate: maxDate, parsePurchaseSheets: parsePurchaseSheets,
-    parseOpeningSheet: parseOpeningSheet, computeStock: computeStock, summarize: summarize
+    parseOpeningSheet: parseOpeningSheet,
+    parseSystemStockSheet: parseSystemStockSheet, detectSiteFromFileName: detectSiteFromFileName,
+    computeStock: computeStock, summarize: summarize
   };
 });
