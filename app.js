@@ -15,6 +15,7 @@
     sum: null,
     actual: {},        // 用户录入的实盘 {barcode:qty}
     openingEdit: {},   // 用户覆盖的期初 {barcode:qty}
+    errFlag: {},       // 手工勾选为「有误差」的行 {barcode:true} → 打印标红
     onlineOpening: null, // 金山在线表同步来的期初 {站点:{条码:数量}}
     onlineMeta: null,    // {generatedAt, source}
     page: 0,
@@ -122,8 +123,11 @@
         openSrc = "金山在线表" + (S.onlineMeta && S.onlineMeta.generatedAt ? "（" + S.onlineMeta.generatedAt + "）" : "");
       }
       S.openSrc = openSrc;
-      // 用户手工覆盖优先
-      Object.keys(S.openingEdit).forEach(function (b) { opening[b] = S.openingEdit[b]; });
+      // 用户手工覆盖优先（键：站点|条码）
+      Object.keys(S.openingEdit).forEach(function (k) {
+        var p = k.indexOf("|");
+        if (p > 0 && k.slice(0, p) === S.site) opening[k.slice(p + 1)] = S.openingEdit[k];
+      });
 
       // 2) 流水
       var flowSheets = [];
@@ -158,12 +162,29 @@
       $("endDate").value = endDate;
 
       // 5) 计算
-      S.rows = C.computeStock(master, opening, purchase, sales, S.actual);
+      // 实盘按站点隔离（键：站点|条码），避免切换站点时串数
+      var actualForSite = {};
+      Object.keys(S.actual).forEach(function (k) {
+        var p = k.indexOf("|");
+        if (p > 0 && k.slice(0, p) === S.site) actualForSite[k.slice(p + 1)] = S.actual[k];
+      });
+      S.rows = C.computeStock(master, opening, purchase, sales, actualForSite);
+      // 盘点作业表：实盘栏默认带出理论库存数（账面应盘数）→ 默认「无误差」
+      // 现场核对发现不符时，手工勾选该行标红并改成实际数量
+      S.rows.forEach(function (r) {
+        if (r.actual == null) {
+          r.actual = r.theory;
+          S.actual[S.site + "|" + r.barcode] = r.theory;
+        }
+        r.diff = C.round(r.actual - r.theory, 0);
+        r.diffAmt = C.round(r.diff * r.cost, 2);
+      });
       S.sum = C.summarize(S.rows);
       S.page = 0;
       renderSummary();
       renderTable();
-      status("计算完成：SKU " + S.sum.sku + " · 期初来源 " + S.openSrc + " · 出表日 " + endDate + " · 流水原始 " + flowRows.length + " 行（去重后 " + salesAll.length + " 行）", "ok");
+      var errN = S.rows.filter(function (r) { return !!S.errFlag[r.barcode] || r.diff !== 0; }).length;
+      status("计算完成：SKU " + S.sum.sku + " · 期初来源 " + S.openSrc + " · 出表日 " + endDate + " · 流水原始 " + flowRows.length + " 行（去重后 " + salesAll.length + " 行）" + (errN ? " · 有误差 " + errN + " 项" : " · 默认无误差"), "ok");
     } catch (err) {
       console.error(err);
       status("计算失败：" + err.message, "err");
@@ -194,12 +215,14 @@
     var total = S.rows.length, pages = Math.ceil(total / S.pageSize);
     var start = S.page * S.pageSize, slice = S.rows.slice(start, start + S.pageSize);
     var html = '<table><thead><tr>' +
-      ['序号','分类','品名','条码','规格','成本','期初','购进','销售','理论库存','实盘','差异','差异金额','备注']
+      ['误差','序号','分类','品名','条码','规格','成本','期初','购进','销售','理论库存','实盘','差异','差异金额','备注']
         .map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr></thead><tbody>';
     slice.forEach(function (r, i) {
       var idx = start + i + 1;
       var dcls = r.diff == null ? '' : (r.diff < 0 ? 'neg' : (r.diff > 0 ? 'pos' : ''));
-      html += '<tr>' +
+      var err = !!S.errFlag[r.barcode] || (r.diff != null && r.diff !== 0);
+      html += '<tr class="' + (err ? 'row-err' : '') + '">' +
+        '<td class="errcell"><input type="checkbox" class="errflag" data-b="' + esc(r.barcode) + '" ' + (S.errFlag[r.barcode] ? 'checked' : '') + ' title="勾选＝本行有误差，打印时标红"></td>' +
         '<td>' + idx + '</td>' +
         '<td class="txt">' + esc(r.cat) + '</td>' +
         '<td class="txt">' + esc(r.name) + '</td>' +
@@ -218,12 +241,32 @@
     html += '</tbody></table>';
     wrap.innerHTML = html;
 
+    // 更新某行的标红状态（勾选 OR 差异≠0）
+    function refreshRowFlag(tr, row) {
+      var err = !!S.errFlag[row.barcode] || (row.diff != null && row.diff !== 0);
+      tr.classList.toggle("row-err", err);
+      var cb = tr.querySelector("input.errflag");
+      if (cb) cb.checked = !!S.errFlag[row.barcode];
+    }
+
+    // 绑定「误差」勾选框
+    wrap.querySelectorAll("input.errflag").forEach(function (cb) {
+      cb.addEventListener("change", function () {
+        var b = this.getAttribute("data-b");
+        if (this.checked) S.errFlag[b] = true; else delete S.errFlag[b];
+        var tr = this.closest("tr");
+        var row = S.rows.find(function (x) { return x.barcode === b; });
+        if (row) refreshRowFlag(tr, row);
+      });
+    });
+
     // 绑定输入变更
     wrap.querySelectorAll("input.cell").forEach(function (inp) {
       inp.addEventListener("change", function () {
         var b = this.getAttribute("data-b"), k = this.getAttribute("data-k");
         var v = this.value === "" ? "" : C.num(this.value);
-        if (k === "act") S.actual[b] = v; else S.openingEdit[b] = v;
+        var skey = S.site + "|" + b;
+        if (k === "act") S.actual[skey] = v; else S.openingEdit[skey] = v;
         // 只重算当前行，避免整表刷新
         var row = S.rows.find(function (x) { return x.barcode === b; });
         if (row) {
@@ -234,11 +277,12 @@
           S.sum = C.summarize(S.rows);
           renderSummary();
           var tr = this.closest("tr");
-          tr.children[9].innerHTML = '<b>' + row.theory + '</b>';
-          tr.children[11].textContent = row.diff == null ? '—' : row.diff;
-          tr.children[11].className = row.diff == null ? '' : (row.diff < 0 ? 'neg' : 'pos');
-          tr.children[12].textContent = row.diffAmt == null ? '—' : row.diffAmt.toFixed(2);
-          tr.children[12].className = tr.children[11].className;
+          tr.children[10].innerHTML = '<b>' + row.theory + '</b>';
+          tr.children[12].textContent = row.diff == null ? '—' : row.diff;
+          tr.children[12].className = row.diff == null ? '' : (row.diff < 0 ? 'neg' : 'pos');
+          tr.children[13].textContent = row.diffAmt == null ? '—' : row.diffAmt.toFixed(2);
+          tr.children[13].className = tr.children[12].className;
+          refreshRowFlag(tr, row);
         }
       });
     });
@@ -282,19 +326,22 @@
     });
     h += '</tbody></table></div>';
 
-    // 附表
+    // 附表：默认全部打印；实盘栏带出账面(理论)数；有误差行勾选标红
+    var errRows = S.rows.filter(function (r) { return !!S.errFlag[r.barcode] || (r.diff != null && r.diff !== 0); });
     h += '<div class="p-sub"><h2>非油商品年度盘点表 · 明细附表</h2>';
-    h += '<div class="meta" style="text-align:left;font-size:11px">油站：' + esc(m ? m.full : S.site) + '　|　共 ' + S.rows.length + ' 个 SKU</div>';
-    h += '<table><thead><tr>' + ['序号','分类','品名','条码','规格','成本','期初','购进','销售','理论','实盘','差异','差异金额']
+    h += '<div class="meta" style="text-align:left;font-size:11px">油站：' + esc(m ? m.full : S.site) +
+      '　|　共 ' + S.rows.length + ' 个 SKU　|　实盘栏默认带出账面数，核对不符请勾选「误差」并改数量　|　有误差 ' + errRows.length + ' 项</div>';
+    h += '<table><thead><tr>' + ['误差','序号','分类','品名','条码','规格','成本','期初','购进','销售','账面数','实盘','差异','差异金额']
       .map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody>';
     S.rows.forEach(function (r, i) {
       var d = r.diff == null ? '' : r.diff;
-      h += '<tr><td>' + (i + 1) + '</td><td style="text-align:left">' + esc(r.cat) + '</td><td style="text-align:left">' + esc(r.name) +
+      var err = !!S.errFlag[r.barcode] || (r.diff != null && r.diff !== 0);
+      h += '<tr class="' + (err ? 'p-err' : '') + '"><td>' + (err ? '√' : '') + '</td><td>' + (i + 1) + '</td><td style="text-align:left">' + esc(r.cat) + '</td><td style="text-align:left">' + esc(r.name) +
         '</td><td>' + esc(r.barcode) + '</td><td>' + esc(r.spec) + '</td><td>' + r.cost.toFixed(2) +
         '</td><td>' + r.opening + '</td><td>' + r.purchase + '</td><td>' + r.sales + '</td><td>' + r.theory +
         '</td><td>' + (r.actual == null ? '' : r.actual) + '</td><td>' + d + '</td><td>' + (r.diffAmt == null ? '' : r.diffAmt.toFixed(2)) + '</td></tr>';
     });
-    h += '<tr><td colspan="6"><b>合计</b></td><td>' + s.opening + '</td><td>' + s.purchase + '</td><td>' + s.sales +
+    h += '<tr><td colspan="7"><b>合计</b></td><td>' + s.opening + '</td><td>' + s.purchase + '</td><td>' + s.sales +
       '</td><td>' + s.theory + '</td><td>' + s.actual + '</td><td>' + s.diff + '</td><td>' + s.diffAmt.toFixed(2) + '</td></tr>';
     h += '</tbody></table></div>';
     $("printArea").innerHTML = h;
@@ -312,12 +359,13 @@
   function exportExcel() {
     if (!S.rows.length) { status("请先计算理论库存", "err"); return; }
     var m = siteMeta(S.site);
-    var aoa = [["序号","分类","品名","条码","规格","成本单价","期初","购进","销售","理论库存","实盘","差异","差异金额","备注"]];
+    var aoa = [["误差","序号","分类","品名","条码","规格","成本单价","期初","购进","销售","账面数","实盘","差异","差异金额","备注"]];
     S.rows.forEach(function (r, i) {
-      aoa.push([i + 1, r.cat, r.name, r.barcode, r.spec, r.cost, r.opening, r.purchase, r.sales, r.theory,
+      var err = !!S.errFlag[r.barcode] || (r.diff != null && r.diff !== 0);
+      aoa.push([err ? "有误差" : "", i + 1, r.cat, r.name, r.barcode, r.spec, r.cost, r.opening, r.purchase, r.sales, r.theory,
         r.actual == null ? "" : r.actual, r.diff == null ? "" : r.diff, r.diffAmt == null ? "" : r.diffAmt, ""]);
     });
-    aoa.push(["合计", "", "", "", "", "", S.sum.opening, S.sum.purchase, S.sum.sales, S.sum.theory, S.sum.actual, S.sum.diff, S.sum.diffAmt, ""]);
+    aoa.push(["", "合计", "", "", "", "", "", S.sum.opening, S.sum.purchase, S.sum.sales, S.sum.theory, S.sum.actual, S.sum.diff, S.sum.diffAmt, ""]);
     var ws = XLSX.utils.aoa_to_sheet(aoa);
     var wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, (m ? m.short : S.site) + "盘点结果");
@@ -327,7 +375,7 @@
   function reset() {
     S.files = { open: [], flow: [], pur: [] };
     S.parsed = { opening: {}, flowRows: [], purRows: [], flowMaxDate: "" };
-    S.rows = []; S.sum = null; S.actual = {}; S.openingEdit = {}; S.endDate = ""; S.page = 0;
+    S.rows = []; S.sum = null; S.actual = {}; S.openingEdit = {}; S.errFlag = {}; S.endDate = ""; S.page = 0;
     renderFileList("open"); renderFileList("flow"); renderFileList("pur");
     $("endDate").value = ""; $("sumBox").innerHTML = "";
     $("cntBadge").textContent = "尚未计算";

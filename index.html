@@ -125,6 +125,11 @@ input.cell{width:78px;border:1px solid var(--gold-pale);border-radius:2px;paddin
 input.cell:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 2px var(--blue-pale)}
 .neg{color:var(--danger);font-weight:700}
 .pos{color:var(--ok);font-weight:700}
+.errcell{text-align:center}
+input.errflag{width:16px;height:16px;accent-color:var(--danger);cursor:pointer}
+tbody tr.row-err{background:var(--danger-bg)!important}
+tbody tr.row-err:hover{background:#F8DAD5!important}
+tbody tr.row-err td{color:#8E2019}
 .empty{padding:44px;text-align:center;color:var(--muted);font-family:var(--serif);font-size:15px}
 .nav{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:12px;color:var(--muted)}
 
@@ -148,6 +153,8 @@ input.cell:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 2px var(
   .p-sign td{height:32px}
   .p-sub h2{font-family:var(--serif);font-size:14px;margin-bottom:5px}
   .p-sub thead th{position:static}
+  .p-sub tr.p-err{background:#FBE4E1!important;color:#9B1C16!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .p-sub tr.p-err td{color:#9B1C16!important}
   .p-head{page-break-after:avoid}
 }
 @media (max-width:720px){
@@ -252,7 +259,7 @@ input.cell:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 2px var(
     <div class="panel-head">
       <span class="idx">03</span>
       <h2>计算与出表</h2>
-      <span class="hint">黄底可录入 · 绿底自动计算</span>
+      <span class="hint">实盘栏默认带出账面数 · 核对不符勾选「误差」并改数量 · 打印自动标红</span>
     </div>
     <div class="actions">
       <button class="btn primary" id="btnCalc">计算理论库存</button>
