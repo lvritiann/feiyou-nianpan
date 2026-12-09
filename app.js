@@ -302,74 +302,31 @@
     });
   }
 
-  // ---------- 打印：主表 + 附表 ----------
+  // ---------- 打印 & 导出：统一走 v5 模板 ----------
+  function tplCtx() {
+    return {
+      site: siteMeta(S.site) || { short: S.site, full: S.site, line: "" },
+      startDate: S.startDate, endDate: S.endDate,
+      rows: S.rows, sum: S.sum, errFlag: S.errFlag
+    };
+  }
   function buildPrint() {
     if (!S.rows.length) { status("请先计算理论库存", "err"); return false; }
-    var m = siteMeta(S.site), s = S.sum;
-    var sign = [
-      ["1","盘点执行","油站"], ["2","实物确认","计划经营科"], ["3","实物现场监盘","计划经营科"],
-      ["4","财务监督","财务"], ["5","财务总监签字","财务总监"], ["6","分管领导签字","分管领导"]
-    ];
-    var h = '<div class="p-main">';
-    h += '<h1>非油商品年度盘点表 · 盘点主表</h1>';
-    h += '<div class="meta">盘点基准日：' + esc(S.startDate) + '　|　出表日：' + esc(S.endDate) + '　|　财务月口径：上月26日—本月25日</div>';
-    h += '<div class="meta">油站：' + esc(m ? m.full : S.site) + '　|　线路：' + esc(m ? m.line : '') + '　|　盘点日期：____年__月__日</div>';
-    h += '<table><tbody>';
-    h += sumTr(['SKU 品项数', s.sku, '期初库存合计', s.opening, '购进合计', s.purchase]);
-    h += sumTr(['销售合计', s.sales, '理论库存合计', s.theory, '实盘合计', s.actual]);
-    h += sumTr(['数量差异合计', s.diff, '差异金额合计(元)', s.diffAmt.toFixed(2), '', '']);
-    h += '</tbody></table>';
-    h += '<h3 style="margin:16px 0 6px;font-size:14px">签字确认</h3>';
-    h += '<table class="p-sign"><thead><tr><th>序号</th><th>环节</th><th>确认方</th><th>签字</th><th>日期</th></tr></thead><tbody>';
-    sign.forEach(function (x) {
-      h += '<tr><td>' + x[0] + '</td><td>' + x[1] + '</td><td>' + x[2] + '</td><td></td><td>____年__月__日</td></tr>';
-    });
-    h += '</tbody></table></div>';
-
-    // 附表：默认全部打印；实盘栏带出账面(理论)数；有误差行勾选标红
-    var errRows = S.rows.filter(function (r) { return !!S.errFlag[r.barcode] || (r.diff != null && r.diff !== 0); });
-    h += '<div class="p-sub"><h2>非油商品年度盘点表 · 明细附表</h2>';
-    h += '<div class="meta" style="text-align:left;font-size:11px">油站：' + esc(m ? m.full : S.site) +
-      '　|　共 ' + S.rows.length + ' 个 SKU　|　实盘栏默认带出账面数，核对不符请勾选「误差」并改数量　|　有误差 ' + errRows.length + ' 项</div>';
-    h += '<table><thead><tr>' + ['误差','序号','分类','品名','条码','规格','成本','期初','购进','销售','账面数','实盘','差异','差异金额']
-      .map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody>';
-    S.rows.forEach(function (r, i) {
-      var d = r.diff == null ? '' : r.diff;
-      var err = !!S.errFlag[r.barcode] || (r.diff != null && r.diff !== 0);
-      h += '<tr class="' + (err ? 'p-err' : '') + '"><td>' + (err ? '√' : '') + '</td><td>' + (i + 1) + '</td><td style="text-align:left">' + esc(r.cat) + '</td><td style="text-align:left">' + esc(r.name) +
-        '</td><td>' + esc(r.barcode) + '</td><td>' + esc(r.spec) + '</td><td>' + r.cost.toFixed(2) +
-        '</td><td>' + r.opening + '</td><td>' + r.purchase + '</td><td>' + r.sales + '</td><td>' + r.theory +
-        '</td><td>' + (r.actual == null ? '' : r.actual) + '</td><td>' + d + '</td><td>' + (r.diffAmt == null ? '' : r.diffAmt.toFixed(2)) + '</td></tr>';
-    });
-    h += '<tr><td colspan="7"><b>合计</b></td><td>' + s.opening + '</td><td>' + s.purchase + '</td><td>' + s.sales +
-      '</td><td>' + s.theory + '</td><td>' + s.actual + '</td><td>' + s.diff + '</td><td>' + s.diffAmt.toFixed(2) + '</td></tr>';
-    h += '</tbody></table></div>';
-    $("printArea").innerHTML = h;
+    $("printArea").innerHTML = window.PDTemplate.buildPrintHTML(tplCtx());
     return true;
   }
-  function sumTr(a) {
-    var cells = '';
-    for (var i = 0; i < a.length; i += 2) {
-      cells += '<td>' + esc(a[i]) + '</td><td><b>' + esc(a[i + 1]) + '</b></td>';
-    }
-    return '<tr>' + cells + '</tr>';
-  }
 
-  // ---------- 导出 Excel ----------
+  // ---------- 导出 Excel（v5 模板样式）----------
   function exportExcel() {
     if (!S.rows.length) { status("请先计算理论库存", "err"); return; }
-    var m = siteMeta(S.site);
-    var aoa = [["误差","序号","分类","品名","条码","规格","成本单价","期初","购进","销售","账面数","实盘","差异","差异金额","备注"]];
-    S.rows.forEach(function (r, i) {
-      var err = !!S.errFlag[r.barcode] || (r.diff != null && r.diff !== 0);
-      aoa.push([err ? "有误差" : "", i + 1, r.cat, r.name, r.barcode, r.spec, r.cost, r.opening, r.purchase, r.sales, r.theory,
-        r.actual == null ? "" : r.actual, r.diff == null ? "" : r.diff, r.diffAmt == null ? "" : r.diffAmt, ""]);
-    });
-    aoa.push(["", "合计", "", "", "", "", "", S.sum.opening, S.sum.purchase, S.sum.sales, S.sum.theory, S.sum.actual, S.sum.diff, S.sum.diffAmt, ""]);
-    var ws = XLSX.utils.aoa_to_sheet(aoa);
-    var wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, (m ? m.short : S.site) + "盘点结果");
-    XLSX.writeFile(wb, "非油盘点_" + S.site + "_" + S.endDate + ".xlsx");
+    try {
+      var wb = window.PDTemplate.buildWorkbook(tplCtx(), XLSX);
+      XLSX.writeFile(wb, "非油年度盘点表_" + S.site + "_" + S.endDate + ".xlsx");
+      status("已导出 v5 模板格式 Excel（盘点主表 + 明细附表）", "ok");
+    } catch (e) {
+      console.error(e);
+      status("导出失败：" + e.message, "err");
+    }
   }
 
   function reset() {
