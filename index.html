@@ -86,6 +86,7 @@ select{min-width:170px}
 .drop .t{font-family:var(--serif);font-weight:600;font-size:15px;color:var(--ink);margin-bottom:4px}
 .drop .s{font-size:11px;color:var(--muted);line-height:1.6}
 .filelist{font-size:11px;color:var(--ok);margin-top:10px;min-height:15px;word-break:break-all;font-weight:600}
+.online-badge{font-size:10.5px;color:#1B6B4A;background:#E8F5EE;border:1px solid #A8D5BC;border-radius:5px;padding:5px 7px;margin-top:8px;line-height:1.5;word-break:break-all}
 
 /* 按钮 */
 .actions{display:flex;gap:10px;flex-wrap:wrap}
@@ -221,7 +222,8 @@ input.cell:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 2px var(
       <div class="drop" id="dropOpen">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 9h18M9 9v12"/></svg></div>
         <div class="t">期初库存表</div>
-        <div class="s">各站基础库存导入表.xlsx<br>（数量列已填写）</div>
+        <div class="s">金山在线表自动同步<br>或手动上传 Excel</div>
+        <div class="online-badge" id="openBadge" style="display:none"></div>
         <div class="filelist" id="fOpen"></div>
       </div>
       <div class="drop" id="dropFlow">

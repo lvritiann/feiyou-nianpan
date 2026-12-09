@@ -15,6 +15,8 @@
     sum: null,
     actual: {},        // 用户录入的实盘 {barcode:qty}
     openingEdit: {},   // 用户覆盖的期初 {barcode:qty}
+    onlineOpening: null, // 金山在线表同步来的期初 {站点:{条码:数量}}
+    onlineMeta: null,    // {generatedAt, source}
     page: 0,
     pageSize: 200
   };
@@ -104,16 +106,22 @@
       status("正在解析数据…");
       var sites = DATA.sites;
 
-      // 1) 期初：优先读取上传的期初表（匹配当前站 sheet）
+      // 1) 期初：上传表 > 金山在线同步数据 > 空
       var opening = {};
+      var openSrc = "未录入";
       if (S.files.open.length) {
         var wb = await readWorkbook(S.files.open[0]);
         var sheet = wb.SheetNames.find(function (n) { return n.indexOf(S.site) >= 0; });
         if (!sheet) sheet = wb.SheetNames.find(function (n) { return n !== "总表" && n !== "填表说明"; });
         if (sheet) {
           opening = C.parseOpeningSheet(wb.Sheets[sheet], XLSX, S.site);
+          openSrc = "上传表 " + S.files.open[0].name;
         }
+      } else if (S.onlineOpening) {
+        opening = Object.assign({}, S.onlineOpening[S.site] || {});
+        openSrc = "金山在线表" + (S.onlineMeta && S.onlineMeta.generatedAt ? "（" + S.onlineMeta.generatedAt + "）" : "");
       }
+      S.openSrc = openSrc;
       // 用户手工覆盖优先
       Object.keys(S.openingEdit).forEach(function (b) { opening[b] = S.openingEdit[b]; });
 
@@ -155,7 +163,7 @@
       S.page = 0;
       renderSummary();
       renderTable();
-      status("计算完成：SKU " + S.sum.sku + " · 出表日 " + endDate + " · 流水原始 " + flowRows.length + " 行（去重后 " + salesAll.length + " 行）", "ok");
+      status("计算完成：SKU " + S.sum.sku + " · 期初来源 " + S.openSrc + " · 出表日 " + endDate + " · 流水原始 " + flowRows.length + " 行（去重后 " + salesAll.length + " 行）", "ok");
     } catch (err) {
       console.error(err);
       status("计算失败：" + err.message, "err");
@@ -328,8 +336,29 @@
     hideStatus();
   }
 
+  // ---------- 自动加载金山在线期初数据 ----------
+  function loadOnlineOpening() {
+    if (typeof fetch !== "function") return Promise.resolve(); // 老环境无 fetch：静默降级
+    return fetch("./opening.json?t=" + Date.now(), { cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (j) {
+        if (j && j.sites) {
+          S.onlineOpening = j.sites;
+          S.onlineMeta = { generatedAt: j.generatedAt, source: j.source };
+          var n = Object.keys(j.sites[S.site] || {}).length;
+          var badge = $("openBadge");
+          if (badge) {
+            badge.textContent = "在线期初已同步：" + (j.generatedAt || "") + " · 本站在线 " + n + " 项";
+            badge.style.display = "block";
+          }
+        }
+      })
+      .catch(function () { /* 无 opening.json 时静默降级为手动上传 */ });
+  }
+
   // ---------- 事件 ----------
   initSites();
+  loadOnlineOpening();
   bindDrop("dropOpen", "inOpen", "open", "期初");
   bindDrop("dropFlow", "inFlow", "flow", "流水");
   bindDrop("dropPur", "inPur", "pur", "购进");
