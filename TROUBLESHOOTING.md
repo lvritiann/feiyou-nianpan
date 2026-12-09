@@ -2,6 +2,9 @@
 
 > 理论库存 ＝ 期初 ＋ 购进 − 销售　|　财务月口径：上月26日—本月25日
 > 本工具是纯静态网页，数据全部在**你自己的浏览器里**计算，不上传服务器。
+>
+> **在线地址（GitHub Pages）**：https://lvritiann.github.io/feiyou-nianpan/
+> 备用地址（WorkBuddy）：https://feiyou-pandian.app.workbuddy.host/?sharecode=53E5GAGRSE
 
 ---
 
@@ -99,8 +102,20 @@ node test_e2e.js           # 端到端：上传→计算→打印
 
 ## 8. 重新发布 / 更新在线链接
 
-- 修改网页文件后，需重新发布才会更新线上版本。
+线上地址：**https://lvritiann.github.io/feiyou-nianpan/**（仓库 `lvritiann/feiyou-nianpan`，GitHub Pages 自动构建）。
+
+- 修改网页文件后，推送到 GitHub 即自动更新线上版本（通常 30–60 秒）：
+  ```bash
+  cd F:/汽车用品盘点/润滑油2026/非油盘点在线网页
+  git add index.html app.js core.js data.js vendor/xlsx.full.min.js logo_transparent.png TROUBLESHOOTING.md
+  git commit -m "update: 改动说明"
+  git push origin main
+  ```
+- 推送需要有效 PAT（`repo` + `workflow` 权限）。本机 `.git/config` 故意不保存 token，
+  推送时用 `git -c http.extraheader="Authorization: Basic <base64>"` 临时注入即可。
+  若报 `401 Bad credentials`，说明令牌失效，需换新的 PAT。
 - 发布前务必重跑：`node test_core.js` + `node test_e2e.js`，数字对得上再发布。
+- 验证：浏览器打开在线地址，F12 → Network 确认 7 个资源全部 200。
 
 ---
 
