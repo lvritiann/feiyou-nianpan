@@ -5,14 +5,19 @@
 >
 > **在线地址（GitHub Pages）**：https://lvritiann.github.io/feiyou-nianpan/
 > 备用地址（WorkBuddy）：https://feiyou-pandian.app.workbuddy.host/?sharecode=53E5GAGRSE
+> **各站在线填写期初库存**：https://www.kdocs.cn/l/ce9lwqxTMvAt （金山在线表，可编辑，30 站分 sheet）
 
 ---
 
 ## 0. 三步正常使用流程
 
 1. 选油站 → 确认期初盘点日（默认 2026-11-26）
-2. 拖入三类文件：①期初库存表（数量已填）②销售流水 ③购进表（可只传其中一类）
+2. 拖入两类文件：①销售流水 ②购进表（可只传其中一类）。**期初数量已改为金山在线表自动同步**，一般不用再上传期初 Excel。
 3. 点「计算理论库存」→ 核对汇总 → 录实盘 → 点「打印盘点表」
+
+> 期初从哪来：各站在上面的金山在线表里填自己站 sheet 的「期初库存数量」列（黄底列），
+> 本机每天 8:00 / 20:00 自动同步到网页（任务名 `SyncPandianOpening`）。
+> 页面顶部会显示「在线期初已同步：时间 · 本站在线 N 项」；计算后状态栏会写「期初来源 金山在线表」。
 
 ---
 
@@ -23,6 +28,23 @@
   - 正确做法：在本目录打开命令行，运行 `python -m http.server 8777`，浏览器访问 `http://127.0.0.1:8777`。
   - 或用交付的在线链接（推荐）。
 - **站点下拉为空**：说明 `data.js` 没加载。按 F12 → Console（控制台），若报 `PANDIAN_DATA is not defined`，说明 data.js 缺失或损坏，重新解压完整目录。
+
+---
+
+## ★ 1.5 期初在线同步不对（新增，先看这里）
+
+- **页面显示"在线期初已同步"但数量是 0**：在线表里该站 sheet 的 G 列「期初库存数量」还没填，或填在了别的列。各站只填 G 列（黄底），按条码对行填数量。
+- **改了在线表，网页没变**：同步是每天 8:00 / 20:00 自动跑，不是实时。急着要新数据就手动跑一次：
+  - 打开 PowerShell，执行：`Start-ScheduledTask -TaskName "SyncPandianOpening"`
+  - 约 40 秒后刷新网页（建议 Ctrl+F5 强制刷新）。
+- **想看同步结果/报错**：
+  - 任务状态：`Get-ScheduledTaskInfo -TaskName "SyncPandianOpening"`（LastTaskResult=0 为成功）。
+  - 手动跑脚本看日志：进入 `F:/汽车用品盘点/润滑油2026/.非油盘点在线网页.ref`，执行
+    `python sync_opening.py --dry-run`（只读统计，不推送）或 `python sync_opening.py`（生成并推送）。
+- **期初来源不对**：计算后状态栏写明来源——"金山在线表"或"上传表 xxx.xlsx"。同时存在时**上传表优先**；
+  想用在线数据就不要上传期初 Excel。明细里手动改的期初数优先级最高。
+- **在线表打不开/无编辑权限**：确认链接是 https://www.kdocs.cn/l/ce9lwqxTMvAt ，分享权限为"可编辑"。若被改坏，找维护人重新开启分享。
+- **同步脚本报网络 EOF**：金山网关偶发抖动，脚本已内置 3 次重试；若仍失败，稍后手动重跑即可。
 
 ---
 
