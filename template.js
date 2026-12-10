@@ -59,7 +59,8 @@
 
     // ── 主表（A4纵向，6列，对应 v5 A1:F17）──
     h += '<div class="p-main">';
-    h += '<table class="pm-tbl"><colgroup><col style="width:16%"><col style="width:14%"><col style="width:16%"><col style="width:14%"><col style="width:18%"><col style="width:15%"></colgroup><tbody>';
+    // 主表列宽合计 100%（原 93%）
+    h += '<table class="pm-tbl"><colgroup><col style="width:17%"><col style="width:15%"><col style="width:17%"><col style="width:15%"><col style="width:19%"><col style="width:17%"></colgroup><tbody>';
     // R1 标题（跨6列 深蓝底白字）
     h += '<tr class="pm-title"><td colspan="6">' + TITLE + '</td></tr>';
     // R2 副标题（浅蓝底）
@@ -96,7 +97,13 @@
 
     // ── 明细附表（A4横向，12列，对应 v5 明细）──
     h += '<div class="p-sub">';
-    h += '<table class="pd-tbl"><colgroup><col style="width:5%"><col style="width:9%"><col style="width:20%"><col style="width:13%"><col style="width:7%"><col style="width:8%"><col style="width:9%"><col style="width:8%"><col style="width:8%"><col style="width:6%"><col style="width:10%"><col style="width:7%"></colgroup><tbody>';
+    // ★ 列宽合计必须=100%（原 110% 会让 table-layout:fixed 下表头/数据行错位）
+    // 顺序：序号/分类/商品名称/条码/规格/成本单价/账面库存/本月销量/实盘数量/差异/差异金额/备注
+    h += '<table class="pd-tbl"><colgroup>' +
+      '<col style="width:4%"><col style="width:7%"><col style="width:20%"><col style="width:13%">' +
+      '<col style="width:6%"><col style="width:7%"><col style="width:7%"><col style="width:7%">' +
+      '<col style="width:7%"><col style="width:5%"><col style="width:8%"><col style="width:9%">' +
+      '</colgroup><thead>';
     // R1 标题
     h += '<tr class="pd-title"><td colspan="12">' + TITLE + ' · 明细附表</td></tr>';
     // R2 副标题
@@ -107,7 +114,7 @@
     // R4 表头
     h += '<tr class="pd-h">';
     DET_HEADERS.forEach(function (x) { h += '<td>' + x + '</td>'; });
-    h += '</tr>';
+    h += '</tr></thead><tbody>';
     // 数据行：序号/分类/商品名称/条码/规格/成本单价/账面库存/本月销量/实盘数量/差异±/差异金额/备注
     rows.forEach(function (row, i) {
       var err = isErr(row, ctx.errFlag);
