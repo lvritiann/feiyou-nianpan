@@ -238,6 +238,8 @@
   // ---------- 系统实时库存导出表解析 ----------
   // 特征列：条码 / 实际库存量 / 售出总量 / 进价 / 商品名称 / 类别 / 规格
   // 口径：系统导出的「实际库存量」即盘点时点账面库存，不再扣销售/购进
+  // ★ 2026-12-10 用户钦定：实际库存量=0 的 SKU 不列入盘点表（占 69~72%，全是空行，与盘点无关）
+  //   负数库存保留（属异常，现场必须盘）；只剔除恰好为 0 的
   function parseSystemStockSheet(ws, XLSX) {
     var rows = sheetToRows(ws, XLSX);
     var hr = findHeaderRow(rows, ["条码", "实际库存量", "售出总量", "入库总量"]);
@@ -253,7 +255,7 @@
     var cUnit = colIndex(head, ["主单位", "单位"]);
     if (cBar < 0 || cQty < 0) return null;
 
-    var skus = {}, stock = {}, n = 0, sumQty = 0, sumSold = 0;
+    var skus = {}, stock = {}, n = 0, sumQty = 0, sumSold = 0, totalRows = 0, zeroSkipped = 0;
     for (var r = hr.row + 1; r < rows.length; r++) {
       var row = rows[r];
       var bar = barcode(cellAt(row, cBar));
@@ -261,6 +263,8 @@
       if (!bar || bar.length > 20) continue;
       if (name === "合计" || name === "总计" || name.indexOf("合计") >= 0) continue;
       var qty = num(cellAt(row, cQty));
+      totalRows++;
+      if (qty === 0) { zeroSkipped++; continue; }   // 零库存不列入盘点
       var sold = cSold >= 0 ? num(cellAt(row, cSold)) : 0;
       skus[bar] = {
         cat: cCat >= 0 ? normKey(cellAt(row, cCat)) : "",
@@ -274,8 +278,12 @@
       stock[bar] = qty;
       sumQty += qty; sumSold += sold; n++;
     }
-    if (!n) return null;
-    return { skus: skus, stock: stock, count: n, sumQty: round(sumQty, 0), sumSold: round(sumSold, 0) };
+    if (!totalRows) return null;
+    return {
+      skus: skus, stock: stock, count: n,
+      sumQty: round(sumQty, 0), sumSold: round(sumSold, 0),
+      totalRows: totalRows, zeroSkipped: zeroSkipped
+    };
   }
 
   // 从文件名识别站点：完整站名/简称命中才自动切换；只有「西站/东站」视为模糊，交人工确认

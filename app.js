@@ -140,7 +140,11 @@
           opening = best.stock;
           master = best.skus;
           stockMode = true;
-          stockInfo = { count: best.count, sumQty: best.sumQty, sumSold: best.sumSold, file: fileName, time: st };
+          stockInfo = {
+            count: best.count, sumQty: best.sumQty, sumSold: best.sumSold,
+            totalRows: best.totalRows || best.count, zeroSkipped: best.zeroSkipped || 0,
+            file: fileName, time: st
+          };
           openSrc = "系统实时库存 " + fileName + "（" + best.count + " SKU）";
         } else {
           var sheet = wb.SheetNames.find(function (n) { return n.indexOf(S.site) >= 0; });
@@ -224,7 +228,9 @@
       renderTable();
       var errN = S.rows.filter(function (r) { return !!S.errFlag[r.barcode] || r.diff !== 0; }).length;
       if (stockMode) {
-        status("盘点表已生成：" + S.site + " · 时点 " + (st || "未填") + " · 系统库存 " + stockInfo.count + " SKU / 合计 " + stockInfo.sumQty + " · 账面库存即系统实际库存量（售出/购进已含，不重复扣减）" + siteHint + (errN ? " · 有误差 " + errN + " 项" : " · 默认无误差"), "ok");
+        status("盘点表已生成：" + S.site + " · 时点 " + (st || "未填") + " · 系统库存 " + stockInfo.count + " SKU / 合计 " + stockInfo.sumQty +
+          (stockInfo.zeroSkipped ? " · 已剔除零库存 " + stockInfo.zeroSkipped + " 项" : "") +
+          " · 账面库存即系统实际库存量（售出/购进已含，不重复扣减）" + siteHint + (errN ? " · 有误差 " + errN + " 项" : " · 默认无误差"), "ok");
       } else {
         status("盘点表已生成：SKU " + S.sum.sku + " · 期初来源 " + S.openSrc + " · 出表日 " + endDate + " · 流水原始 " + flowRows.length + " 行（去重后 " + salesAll.length + " 行）" + (errN ? " · 有误差 " + errN + " 项" : " · 默认无误差"), "ok");
       }
