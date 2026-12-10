@@ -22,6 +22,7 @@
     errFlag: {},       // 手工勾选为「有误差」的行 {barcode:true} → 打印标红
     onlineOpening: null, // 金山在线表同步来的期初 {站点:{条码:数量}}
     onlineMeta: null,    // {generatedAt, source}
+    search: "",          // 明细模糊查找关键字（品名/条码/分类，空格分隔多词AND）
     page: 0,
     pageSize: 200
   };
@@ -259,26 +260,41 @@
     $("cntBadge").textContent = S.sum.sku + " 个 SKU · 账面/实盘已录 " + s.actualFilled;
   }
 
+  // 模糊查找：多关键字空格分隔，AND 匹配；字段＝品名/条码/分类/规格，大小写不敏感
+  function filteredRows() {
+    var terms = String(S.search || "").toLowerCase().split(/\s+/).filter(Boolean);
+    if (!terms.length) return S.rows;
+    return S.rows.filter(function (r) {
+      var hay = [r.name, r.barcode, r.cat, r.spec].join(" ").toLowerCase();
+      for (var i = 0; i < terms.length; i++) if (hay.indexOf(terms[i]) < 0) return false;
+      return true;
+    });
+  }
+
   function renderTable() {
     var wrap = $("tblwrap");
-    if (!S.rows.length) { wrap.innerHTML = '<div class="empty">无数据</div>'; $("nav").innerHTML = ""; return; }
-    var total = S.rows.length, pages = Math.ceil(total / S.pageSize);
-    var start = S.page * S.pageSize, slice = S.rows.slice(start, start + S.pageSize);
+    if (!S.rows.length) { wrap.innerHTML = '<div class="empty">无数据</div>'; $("nav").innerHTML = ""; updateSearchStat(0, 0); return; }
+    var view = filteredRows();
+    var total = view.length, pages = Math.max(1, Math.ceil(total / S.pageSize));
+    if (S.page >= pages) S.page = pages - 1;
+    var start = S.page * S.pageSize, slice = view.slice(start, start + S.pageSize);
+    updateSearchStat(total, S.rows.length);
     var heads = S.stockMode
       ? ['误差','序号','分类','品名','条码','规格','成本','系统库存','售出(核对)','购进','账面库存','实盘','差异','差异金额','备注']
       : ['误差','序号','分类','品名','条码','规格','成本','期初','购进','销售','账面库存','实盘','差异','差异金额','备注'];
     var html = '<table><thead><tr>' +
       heads.map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr></thead><tbody>';
     slice.forEach(function (r, i) {
-      var idx = start + i + 1;
+      // 序号＝在全量表中的原始行号，搜索/分页都不改变，便于与打印表逐行对照
+      var idx = S.rows.indexOf(r) + 1;
       var dcls = r.diff == null ? '' : (r.diff < 0 ? 'neg' : (r.diff > 0 ? 'pos' : ''));
       var err = !!S.errFlag[r.barcode] || (r.diff != null && r.diff !== 0);
       html += '<tr class="' + (err ? 'row-err' : '') + '">' +
         '<td class="errcell"><input type="checkbox" class="errflag" data-b="' + esc(r.barcode) + '" ' + (S.errFlag[r.barcode] ? 'checked' : '') + ' title="勾选＝本行有误差，打印时标红"></td>' +
         '<td>' + idx + '</td>' +
-        '<td class="txt">' + esc(r.cat) + '</td>' +
-        '<td class="txt">' + esc(r.name) + '</td>' +
-        '<td>' + esc(r.barcode) + '</td>' +
+        '<td class="txt">' + hl(r.cat) + '</td>' +
+        '<td class="txt">' + hl(r.name) + '</td>' +
+        '<td>' + hl(r.barcode) + '</td>' +
         '<td>' + esc(r.spec) + '</td>' +
         '<td>' + r.cost.toFixed(2) + '</td>' +
         '<td class="in"><input class="cell" type="number" min="0" step="1" data-k="open" data-b="' + esc(r.barcode) + '" value="' + r.opening + '"></td>' +
@@ -354,6 +370,44 @@
     });
   }
 
+  // 命中关键字高亮：先按关键字切段，未命中段 esc，命中段包 <mark>（安全不注入）
+  function hl(s) {
+    var text = String(s == null ? "" : s);
+    var terms = String(S.search || "").toLowerCase().split(/\s+/).filter(Boolean);
+    if (!terms.length || !text) return esc(text);
+    var low = text.toLowerCase(), ranges = [];
+    terms.forEach(function (t) {
+      var from = 0, p;
+      while ((p = low.indexOf(t, from)) >= 0) { ranges.push([p, p + t.length]); from = p + t.length; }
+    });
+    if (!ranges.length) return esc(text);
+    ranges.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    var merged = [];
+    ranges.forEach(function (m) {
+      var last = merged[merged.length - 1];
+      if (last && m[0] <= last[1]) last[1] = Math.max(last[1], m[1]);
+      else merged.push([m[0], m[1]]);
+    });
+    var out = "", at = 0;
+    merged.forEach(function (m) {
+      out += esc(text.slice(at, m[0])) + '<mark>' + esc(text.slice(m[0], m[1])) + '</mark>';
+      at = m[1];
+    });
+    return out + esc(text.slice(at));
+  }
+
+  function updateSearchStat(shown, total) {
+    var el = $("searchStat");
+    if (!el) return;
+    if (!String(S.search || "").trim()) {
+      el.textContent = "共 " + total + " 条";
+      el.className = "search-stat";
+    } else {
+      el.textContent = "命中 " + shown + " / " + total + " 条";
+      el.className = "search-stat hit";
+    }
+  }
+
   // ---------- 打印 & 导出：统一走 v5 模板 ----------
   function tplCtx() {
     return {
@@ -385,12 +439,14 @@
     S.files = { open: [], flow: [], pur: [] };
     S.parsed = { opening: {}, flowRows: [], purRows: [], flowMaxDate: "" };
     S.rows = []; S.sum = null; S.actual = {}; S.openingEdit = {}; S.errFlag = {}; S.endDate = ""; S.page = 0;
-    S.stockMode = false; S.stockInfo = null; S.openSrc = "未录入";
+    S.stockMode = false; S.stockInfo = null; S.openSrc = "未录入"; S.search = "";
+    if ($("skuSearch")) $("skuSearch").value = "";
     renderFileList("open"); renderFileList("flow"); renderFileList("pur");
     $("endDate").value = ""; $("sumBox").innerHTML = "";
     $("cntBadge").textContent = "尚未计算";
-    $("tblwrap").innerHTML = '<div class="empty">上传数据并点击「计算理论库存」后显示</div>';
+    $("tblwrap").innerHTML = '<div class="empty">上传数据并点击「生成盘点表」后显示</div>';
     $("nav").innerHTML = "";
+    updateSearchStat(0, 0);
     hideStatus();
   }
 
@@ -430,6 +486,16 @@
   $("startDate").addEventListener("change", function () { S.startDate = this.value; if (S.rows.length) calc(); });
   $("endDate").addEventListener("change", function () { S.endDate = this.value; if (S.rows.length) calc(); });
   $("btnCalc").addEventListener("click", calc);
+  // 明细模糊查找：只过滤屏幕显示，不动 S.rows，打印/导出仍为全量
+  $("skuSearch").addEventListener("input", function () {
+    S.search = this.value; S.page = 0;
+    if (S.rows.length) renderTable(); else updateSearchStat(0, 0);
+  });
+  $("btnSearchClear").addEventListener("click", function () {
+    S.search = ""; $("skuSearch").value = ""; S.page = 0;
+    if (S.rows.length) renderTable(); else updateSearchStat(0, 0);
+    $("skuSearch").focus();
+  });
   $("btnPrint").addEventListener("click", function () { if (buildPrint()) window.print(); });
   $("btnExport").addEventListener("click", exportExcel);
   $("btnReset").addEventListener("click", reset);

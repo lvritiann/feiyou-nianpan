@@ -77,6 +77,15 @@ select{min-width:170px}
 .tip b{color:var(--ink-2)}
 .badge{display:inline-block;background:var(--blue-wash);color:var(--blue);border:1px solid var(--blue-pale);border-radius:2px;padding:1px 9px;font-size:11px;font-weight:600;margin-left:8px;letter-spacing:.05em}
 
+/* 明细模糊查找 */
+.searchbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;padding:12px 14px;background:var(--blue-wash);border:1px solid var(--line)}
+.searchbar label{font-size:12px;color:var(--ink);font-weight:600;letter-spacing:.08em;white-space:nowrap}
+.searchbar input[type=search]{flex:1;min-width:220px;border:1px solid var(--blue-mid);border-radius:2px;padding:9px 12px;font-size:13px;font-family:var(--sans);background:#FFF;color:var(--ink)}
+.searchbar input[type=search]:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 2px var(--blue-pale)}
+.search-stat{font-size:12px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.search-stat.hit{color:var(--blue);font-weight:700}
+mark{background:#FFE08A;color:#7A3D00;padding:0 2px;border-radius:2px;font-weight:700}
+
 /* 上传区 */
 .drops{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
 .drop{border:1px dashed var(--line);border-radius:2px;padding:22px 18px;text-align:center;cursor:pointer;transition:background .2s cubic-bezier(.22,1,.36,1),border-color .2s cubic-bezier(.22,1,.36,1);background:var(--paper)}
@@ -299,6 +308,12 @@ tbody tr.row-err td{color:#8E2019}
       <span class="idx">04</span>
       <h2>SKU 明细 <span class="badge" id="cntBadge">尚未计算</span></h2>
       <span class="hint">差异＝实盘 − 账面库存（系统实际库存量） · 差异金额＝差异 × 进价</span>
+    </div>
+    <div class="searchbar no-print">
+      <label for="skuSearch">🔍 查找品名</label>
+      <input type="search" id="skuSearch" placeholder="输入品名/条码/分类关键字；多个词用空格分隔（如：玻璃水 2L）" autocomplete="off">
+      <span class="search-stat" id="searchStat">共 0 条</span>
+      <button class="btn ghost sm" id="btnSearchClear">清空</button>
     </div>
     <div class="tblwrap" id="tblwrap"><div class="empty">上传系统库存表并点击「生成盘点表」后显示</div></div>
     <div class="nav" id="nav"></div>
